@@ -1,33 +1,50 @@
-# Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks
+# Retrieval-Augmented Generation (RAG)
 
-A modular retrieval reference for reproducing the core RAG idea: retrieve relevant external passages, then condition a generator on them.
+A dense retrieval reference and planned end-to-end RAG reproduction.
 
 **Paper:** Lewis et al., *Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks*, NeurIPS 2020.  
-**Paper:** https://arxiv.org/abs/2005.11401
+https://arxiv.org/abs/2005.11401
 
 ## Research question
-How much does access to retrieved evidence improve a pretrained generator on knowledge-intensive questions?
+Does retrieving external passages and conditioning a pretrained generator on them improve knowledge-intensive question answering?
+
+## Mathematics
+The retriever estimates (p_\eta(z|x)), and the generator estimates (p_\theta(y|x,z)). RAG marginalizes over top-k retrieved passages:
+`p(y|x)=\sum_{z\in top-k}p_\eta(z|x)p_\theta(y|x,z)`.
+RAG-Sequence marginalizes a passage for the whole output sequence; RAG-Token marginalizes retrieved passages separately at each output token.
+
+The current retrieval module uses cosine similarity between normalized query and document embeddings.
 
 ## Repository status
-- [x] Dense vector retrieval reference
-- [ ] Corpus ingestion and embedding model
-- [ ] Generator integration
-- [ ] Evaluation against parametric-only baseline
-- [ ] Retrieval recall and answer-quality analysis
+- [x] Dense cosine-similarity retrieval
+- [x] Ranked evidence with scores
+- [x] Tests for ranking, top-k and invalid inputs
+- [ ] Document chunking and embedding/index construction
+- [ ] Pretrained generator integration
+- [ ] Parametric-only vs RAG QA evaluation
+- [ ] Reproduction report
 
-## Setup
+## Setup and tests
 ```bash
 python -m venv .venv
+# Windows: .venv\Scripts\activate
+# Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
+python -m pytest -q
 ```
 
-## Core implementation
-`src/retrieval.py` accepts a matrix of document embeddings and a query embedding, normalizes them, computes cosine similarity, and returns the top-k passages. The next experiment should connect this retriever to a pretrained generator and evaluate on a fixed QA benchmark.
+## Reproduce retrieval checks
+The deterministic tests use small hand-built embedding vectors, so they run without downloading a model or dataset. They verify that cosine similarity ranks the exact-match vector above a close match and an orthogonal vector, and validate top-k boundaries and document/embedding count consistency.
 
-## Reproduction protocol
-Freeze the corpus, chunking policy, embedding model, generator checkpoint and evaluation split. Compare (1) generator without retrieval and (2) generator with top-k retrieved passages. Report Recall@k, answer exact match/F1 where appropriate, and a manual factuality audit.
+## Next experimental protocol
+1. Build a fixed corpus from a documented QA dataset's training contexts.
+2. Split contexts into passages with a documented chunk size and overlap.
+3. Encode passages and questions using the same frozen embedding model.
+4. Retrieve top-1, top-3 and top-5 passages.
+5. Generate answers with a fixed pretrained sequence-to-sequence model, both with and without retrieved context.
+6. Report Recall@k, MRR, exact match/F1, answer faithfulness and latency.
 
-This repository currently contains the retrieval component, not a full reproduction of the original RAG architecture or results.
+This repository currently implements retrieval only. It does not yet reproduce the original paper's DPR retriever, BART generator, latent-document training objective or published results.
 
 ## Citation
 Lewis et al. (2020), NeurIPS. https://arxiv.org/abs/2005.11401
