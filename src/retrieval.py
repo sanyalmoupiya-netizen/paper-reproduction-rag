@@ -1,4 +1,4 @@
-"""Small dense-retrieval component for a RAG pipeline."""
+"""Dense cosine-similarity retrieval component for a RAG pipeline."""
 from __future__ import annotations
 
 import torch
@@ -9,7 +9,7 @@ def retrieve(query_embedding: torch.Tensor,
              document_embeddings: torch.Tensor,
              documents: list[str],
              top_k: int = 5) -> list[dict]:
-    """Return top-k documents ranked by cosine similarity.
+    """Return ranked documents with cosine scores.
 
     query_embedding: [D] or [1, D]
     document_embeddings: [N, D]
@@ -22,8 +22,12 @@ def retrieve(query_embedding: torch.Tensor,
         raise ValueError("document_embeddings must have shape [N, D]")
     if document_embeddings.shape[0] != len(documents):
         raise ValueError("one document string is required per embedding")
+    if document_embeddings.shape[0] == 0:
+        raise ValueError("at least one document is required")
     if query_embedding.shape[-1] != document_embeddings.shape[-1]:
         raise ValueError("query and document embedding dimensions must match")
+    if query_embedding.device != document_embeddings.device:
+        raise ValueError("query and document embeddings must be on the same device")
     if not 1 <= top_k <= len(documents):
         raise ValueError("top_k must be between 1 and number of documents")
 
@@ -33,7 +37,11 @@ def retrieve(query_embedding: torch.Tensor,
     values, indices = torch.topk(scores, k=top_k)
 
     return [
-        {"rank": rank + 1, "index": int(index), "score": float(score),
-         "text": documents[int(index)]}
+        {
+            "rank": rank + 1,
+            "index": int(index.item()),
+            "score": float(score.item()),
+            "text": documents[int(index.item())],
+        }
         for rank, (score, index) in enumerate(zip(values, indices))
     ]
