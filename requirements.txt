@@ -1,1 +1,5 @@
-torch>=2.2.0\nnumpy>=1.26.0\nsentence-transformers>=2.6.0\ntransformers>=4.40.0\npytest>=8.0.0\n
+torch>=2.2.0
+numpy>=1.26.0
+sentence-transformers>=2.6.0
+transformers>=4.40.0
+pytest>=8.0.0
