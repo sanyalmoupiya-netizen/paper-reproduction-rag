@@ -37,7 +37,7 @@ Question --> same query encoder --> cosine top-k retrieval
 - Cosine-similarity top-k retrieval and ranked evidence scores.
 - Local index persistence and reload.
 - Retrieve-then-generate inference using `google/flan-t5-small`.
-- Command-line interface and deterministic unit tests for retrieval and chunking.
+- Command-line interface and deterministic unit tests for retrieval, chunking, and metrics.\n- Retrieval Recall@k, MRR, and normalized exact-match metric utilities.
 - GitHub Actions test workflow.
 
 ## Setup
@@ -84,7 +84,7 @@ The output is JSON containing the question, generated answer, and retrieved pass
 python -m pytest -q
 ```
 
-The unit tests do not download model weights. They cover the deterministic chunking and cosine retrieval components. The quick-start command does require model downloads.
+The unit tests do not download model weights. They cover deterministic chunking, cosine retrieval, and metric calculations. The quick-start command does require model downloads.
 
 ## Input format
 
