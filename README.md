@@ -1,33 +1,37 @@
 # Retrieval-Augmented Generation (RAG)
 
-An educational, end-to-end **retrieve-then-generate** implementation inspired by:
+An educational, end-to-end **retrieve-then-generate** baseline inspired by:
 
 > Patrick Lewis et al. (2020). *Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks*. NeurIPS 2020.
 
-- Paper: https://arxiv.org/abs/2005.11401
-- This repository currently implements a compact dense-retrieval + sequence-to-sequence generation baseline. It is **not a faithful reproduction** of the paper's original DPR + BART architecture, latent-document training objective, or reported benchmark results. See [Scope and fidelity](#scope-and-fidelity).
+- **Paper:** https://arxiv.org/abs/2005.11401
+- **Colab experiment:** [Open the executed notebook](https://colab.research.google.com/github/sanyalmoupiya-netizen/paper-reproduction-rag/blob/main/notebooks/RAG_Reproduction.ipynb)
+- **Experiment results:** [metrics](results/metrics.json) · [qualitative analysis](results/qualitative_analysis.md)
+
+> **Important scope note:** this repository is an educational dense-retrieval + sequence-to-sequence generation baseline. It is **not a faithful reproduction** of the paper's DPR + BART architecture, latent-document training objective, or benchmark results. No results from the original paper are claimed here.
 
 ## Pipeline
 
 ```text
-JSONL documents
-     |
-     v
-word-window chunking
-     |
-     v
-Sentence-Transformers encoder ------> saved dense index
-                                           |
-Question --> same query encoder --> cosine top-k retrieval
-                                           |
-                                           v
-                                retrieved evidence + question
-                                           |
-                                           v
-                              FLAN-T5 sequence generator
-                                           |
-                                           v
-                                      answer + sources
+JSONL / SQuAD documents
+        |
+        v
+word-window chunking with overlap
+        |
+        v
+MiniLM passage embeddings (L2 normalized)
+        |
+        v
+cosine-similarity top-k retrieval
+        |
+        v
+question + retrieved passages
+        |
+        v
+FLAN-T5-small answer generation
+        |
+        v
+answer + ranked evidence
 ```
 
 ## Implemented
@@ -37,8 +41,28 @@ Question --> same query encoder --> cosine top-k retrieval
 - Cosine-similarity top-k retrieval and ranked evidence scores.
 - Local index persistence and reload.
 - Retrieve-then-generate inference using `google/flan-t5-small`.
-- Command-line interface and deterministic unit tests for retrieval, chunking, and metrics.\n- Retrieval Recall@k, MRR, and normalized exact-match metric utilities.
-- GitHub Actions test workflow.
+- Command-line interface for building an index and asking questions.
+- Retrieval Recall@k, MRR, and normalized exact-match metric utilities.
+- Unit tests and GitHub Actions workflow.
+- Reproducible Colab experiment on SQuAD with a generator-only baseline and qualitative inspection.
+
+## Experiment results
+
+The committed Colab run used seed 42, 2,500 unique training contexts, 2,917 passage chunks, 100 SQuAD validation questions, top-k = 5, MiniLM embeddings, and FLAN-T5-small on a CUDA GPU.
+
+| Metric | Observed result |
+|---|---:|
+| RAG exact match | 0.05 (5/100) |
+| No-retrieval exact match | 0.04 (4/100) |
+| Absolute EM difference | +0.01 |
+| Retrieval-labelled evaluation examples | 0/100 |
+| Retrieval Recall@5 | Not available |
+| Retrieval MRR | Not available |
+| Evaluation loop runtime | 18.03 seconds |
+
+**Interpretation:** the observed exact-match difference is small (one additional exact match) and is not evidence of a reliable improvement. More importantly, the retrieval metrics are unavailable because none of the validation gold contexts occurred in the limited 2,500-context training-corpus subset. The qualitative examples also show retrieval of semantically related but incorrect Super Bowl passages and incorrect generated answers. This run therefore demonstrates an end-to-end pipeline and exposes meaningful failure modes; it does **not** demonstrate that retrieval improves QA quality.
+
+See [results/qualitative_analysis.md](results/qualitative_analysis.md) for concrete examples and caveats. The complete cell outputs and configuration are preserved in the [executed Colab notebook](notebooks/RAG_Reproduction.ipynb).
 
 ## Setup
 
@@ -58,111 +82,107 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-The first model run downloads the embedding model and generator from Hugging Face. A GPU is optional; CPU inference works but may be slower.
+The first model run downloads model weights from Hugging Face. A GPU is optional; CPU inference works but may be slower.
 
 ## Quick start
 
-### 1. Build the local index
-
-A tiny example corpus is provided for a smoke test:
+Build an index from the example JSONL corpus:
 
 ```bash
 python -m src.cli build --input data/example_corpus.jsonl --output artifacts/rag_index.pt
 ```
 
-### 2. Ask a question
+Ask a question:
 
 ```bash
 python -m src.cli ask --index artifacts/rag_index.pt --question "What is the difference between RAG-Sequence and RAG-Token?" --top-k 3
 ```
 
-The output is JSON containing the question, generated answer, and retrieved passages with source labels and cosine scores.
-
-### 3. Run tests
+Run unit tests:
 
 ```bash
 python -m pytest -q
 ```
 
-The unit tests do not download model weights. They cover deterministic chunking, cosine retrieval, and metric calculations. The quick-start command does require model downloads.
+The unit tests do not download model weights. The quick-start commands do require model downloads.
 
 ## Input format
 
-Provide a UTF-8 JSONL file with one object per line:
+Use a UTF-8 JSONL file with one object per line:
 
 ```json
 {"source": "document-001", "text": "The document content goes here."}
 {"source": "document-002", "text": "Another document goes here."}
 ```
 
-The `text` field is required and must not be empty. `source` is optional and defaults to the line number. Chunk size and overlap are measured in whitespace-separated words, not model tokens:
-
-```bash
-python -m src.cli build --input path/to/corpus.jsonl --output artifacts/my_index.pt --chunk-size 180 --overlap 30
-```
+The `text` field is required and must not be empty. `source` is optional and defaults to the line number. Chunk size and overlap are measured in whitespace-separated words, not model tokens.
 
 ## Mathematics
 
-For query (x) and passage (z), the dense retriever computes normalized embeddings (q(x)) and (d(z)). Its similarity score is:
+For a query (x) and passage (z), the dense retriever computes query and passage embeddings (q(x)) and (d(z)). Cosine similarity is:
 
 [
-s(x,z)=\frac{q(x)^T d(z)}{\|q(x)\|_2\|d(z)\|_2}
+s(x,z)=\frac{q(x)^T d(z)}{\|q(x)\|_2\,\|d(z)\|_2}
 ]
 
-The implementation ranks passages by this cosine score and selects the top-(k).
+The current implementation ranks passages by this score and selects the top-(k).
 
-The RAG paper defines a retriever distribution (p_\eta(z\mid x)) and generator distribution (p_\theta(y\mid x,z)). RAG-Sequence marginalizes a single latent passage for the full output sequence:
+The original RAG paper defines a retriever distribution (p_\eta(z\mid x)) and generator distribution (p_\theta(y\mid x,z)). RAG-Sequence marginalizes one latent passage for the full output sequence:
 
 [
 p(y\mid x)\approx\sum_{z\in\operatorname{top-}k(x)}
 p_\eta(z\mid x)p_\theta(y\mid x,z)
 ]
 
-RAG-Token performs the document marginalization separately at each generated token. The current code uses top-k retrieval followed by a single prompt containing the retrieved passages; it does **not** implement either paper-specific marginal likelihood objective.
+RAG-Token performs document marginalization separately at each generated token. This repository does **not** implement either paper-specific marginal likelihood objective: it concatenates retrieved passages into one generator prompt.
 
 ## Repository structure
 
 ```text
 .
+├── .github/workflows/tests.yml
 ├── data/
 │   ├── README.md
 │   └── example_corpus.jsonl
+├── notebooks/
+│   └── RAG_Reproduction.ipynb
+├── results/
+│   ├── metrics.json
+│   └── qualitative_analysis.md
 ├── src/
 │   ├── __init__.py
 │   ├── cli.py
 │   ├── generation.py
 │   ├── indexing.py
+│   ├── metrics.py
 │   ├── pipeline.py
 │   └── retrieval.py
 ├── tests/
 │   ├── test_indexing.py
+│   ├── test_metrics.py
 │   └── test_retrieval.py
-├── .github/workflows/tests.yml
-├── requirements.txt
-└── README.md
+└── requirements.txt
 ```
 
 ## Scope and fidelity
-
-This is a working educational RAG baseline, not yet a paper-faithful reproduction. Specifically, it currently uses:
 
 | Component | This repository | Original paper |
 |---|---|---|
 | Retriever | Sentence-Transformers MiniLM + cosine top-k | DPR |
 | Generator | FLAN-T5-small | BART |
-| Retrieval corpus | User-provided JSONL passages | Wikipedia index |
-| Training | Frozen pretrained components; inference only | Jointly fine-tuned retriever/generator |
+| Retrieval corpus | Small SQuAD context subset / user-provided JSONL | Wikipedia passage index |
+| Training | Frozen pretrained components; inference only | Jointly fine-tuned retriever and generator |
 | RAG objective | Retrieved context concatenated into one prompt | RAG-Sequence and RAG-Token latent-document marginalization |
 
-The original paper's results must not be attributed to this implementation. A faithful reproduction would additionally require the DPR encoders, compatible passage index, BART generator, paper-specific marginalization/training objective, and the original evaluation setup.
+The original paper's scores must not be attributed to this implementation. A faithful reproduction would require DPR encoders, a compatible passage index, BART, the paper-specific marginalization and training objective, and the original evaluation protocol.
 
-## Next research milestones
+## Next milestones
 
-1. Reproduce DPR passage/query encoding and build a compatible index.
-2. Add a BART generator and implement the RAG-Sequence and RAG-Token likelihood objectives.
-3. Train or fine-tune on a documented knowledge-intensive QA dataset.
-4. Evaluate retrieval (Recall@k / MRR) and generation (exact match / token F1) on fixed splits.
-5. Compare against a generator-only baseline and report seeds, hyperparameters, hardware, runtime, and limitations.
+1. Improve the retrieval evaluation protocol with a corpus that contains the validation evidence passages and report coverage explicitly.
+2. Add answer-span-aware or passage-ID ground-truth labels and evaluate Recall@k / MRR on a non-empty labelled set.
+3. Compare stronger generator and retriever baselines; inspect failures and context truncation.
+4. For a paper-faithful reproduction, implement DPR, BART, RAG-Sequence / RAG-Token marginal likelihood training, and the original benchmark setup.
+5. Run multiple seeds and report mean ± standard deviation, hardware, runtime, and hyperparameters.
 
 ## References
 
